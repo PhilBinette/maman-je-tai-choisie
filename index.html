@@ -144,7 +144,7 @@ const STAR='M0-10C1.6-10 2.6-4.6 3.6-3.9S10-3.9 10-2.6 5.4 1.2 5 2.6 7 8.6 5.9 9
 const starSvg='<svg viewBox="-12 -12 24 24"><path d="'+STAR+'" fill="#ffd566" stroke="#fff6dc" stroke-width="1.2"/></svg>';
 
 /* ---- son : une boîte à musique, un cœur ---- */
-let ac,out,bus,muted=false,ptr=0,last=0,free=0;
+const VOL=1.7;let lim,ac,out,bus,muted=false,ptr=0,last=0,free=0;
 /* « Douce nuit » (Gruber, 1818) : [demi-tons au-dessus de do, durée en croches] */
 const SONG=[[7,1.5],[9,.5],[7,1],[4,3],[7,1.5],[9,.5],[7,1],[4,3],[14,2],[14,1],[11,3],[12,2],[12,1],[7,3],
 [9,2],[9,1],[12,1.5],[11,.5],[9,1],[7,1.5],[9,.5],[7,1],[4,3],[9,2],[9,1],[12,1.5],[11,.5],[9,1],[7,1.5],[9,.5],[7,1],[4,3],
@@ -153,7 +153,13 @@ const SONG=[[7,1.5],[9,.5],[7,1],[4,3],[7,1.5],[9,.5],[7,1],[4,3],[14,2],[14,1],
 const PART=[[0,3],[4,6],[7,7],[8,10],[11,13],[14,15],[16,16],[17,20],[21,23],[24,27],[28,30],[31,33],[34,34],[35,37],[38,39],[40,40],[41,43],[44,44],[45,45]];
 /* un accord par demi-mesure (3 croches) */
 const C=[-12,-8,-5],F=[-7,-3,0],G=[-10,-5,-1],CH=[C,C,C,C,G,G,C,C,F,F,C,C,F,F,C,C,G,G,C,C,C,G,C,C];
-function wake(){try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();out=ac.createGain();out.gain.value=muted?0:.8;out.connect(ac.destination);bus=ac.createGain();bus.connect(out)}if(ac.state!=='running')ac.resume()}catch(e){}}
+/* iPhone : jouer comme de la musique, même en mode silencieux */
+let sil;
+function loud(){try{if(navigator.audioSession){navigator.audioSession.type='playback';return}}catch(e){}
+ if(!/iP(hone|ad|od)/.test(navigator.userAgent)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))return;
+ if(!sil){const n=8000,b=new DataView(new ArrayBuffer(44+n)),w=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');b.setUint32(4,36+n,true);w(8,'WAVEfmt ');b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,8000,true);b.setUint32(28,8000,true);b.setUint16(32,1,true);b.setUint16(34,8,true);w(36,'data');b.setUint32(40,n,true);for(let i=0;i<n;i++)b.setUint8(44+i,128);sil=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));sil.loop=true;sil.setAttribute('playsinline','')}
+ if(sil.paused)sil.play().catch(()=>{})}
+function wake(){loud();try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();out=ac.createGain();out.gain.value=muted?0:VOL;lim=ac.createDynamicsCompressor();lim.threshold.value=-8;lim.knee.value=6;lim.ratio.value=14;lim.attack.value=.002;lim.release.value=.18;out.connect(lim).connect(ac.destination);bus=ac.createGain();bus.connect(out)}if(ac.state!=='running'){const p=ac.resume();if(p)p.catch(()=>{})}}catch(e){}}
 function tone(f,at,len,vol,type,to){if(!ac)return;const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+at;o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+len);v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(vol,t+.008);v.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(v).connect(bus);o.start(t);o.stop(t+len+.05)}
 const bell=(semi,at=0,v=1)=>{const f=523.25*2**(semi/12);tone(f,at,1.5,.22*v);tone(f*2,at,.8,.07*v);tone(f*4,at,.25,.03*v)};
 /* grelots : un souffle sans hauteur, pour ne jamais sonner faux avec la mélodie */
@@ -270,13 +276,14 @@ async function go(n){timers.forEach(clearTimeout);timers=[];live&&live.kill&&liv
 const force=()=>{if(busy||!live)return;const l=live;l.kill&&l.kill();[...lay.children].forEach(e=>e.id==='n'||e.classList.contains('toy')||e.remove());if(!S[k].i);else clearFx();done()};
 $('next').onclick=()=>{wake();if(busy){go(S[k].last?0:k+1);pic.focus({preventScroll:true})}};
 $('skip').onclick=force;
-$('mute').onclick=e=>{muted=!muted;wake();if(out)out.gain.value=muted?0:.8;const b=$('mute');b.setAttribute('aria-pressed',muted);b.setAttribute('aria-label',muted?'Remettre le son':'Couper le son')};
+$('mute').onclick=e=>{muted=!muted;wake();if(out)out.gain.value=muted?0:VOL;const b=$('mute');b.setAttribute('aria-pressed',muted);b.setAttribute('aria-label',muted?'Remettre le son':'Couper le son')};
 const pt=e=>{const r=sq.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
 let held=null;
 pic.addEventListener('pointerdown',e=>{if(held!==null)return;held=e.pointerId;wake();try{pic.setPointerCapture(held)}catch(_){}puff(e.clientX,e.clientY,5);if(!busy&&live&&live.down)live.down(pt(e))});
 pic.addEventListener('pointermove',e=>{if(e.pointerId!==held)return;puff(e.clientX,e.clientY,1,.5);if(!busy&&live&&live.move)live.move(pt(e))});
 for(const n of['pointerup','pointercancel'])pic.addEventListener(n,e=>{if(e.pointerId!==held)return;held=null;if(live&&live.up)live.up()});
-addEventListener('pointerup',wake);addEventListener('contextmenu',e=>e.preventDefault());
+for(const n of['pointerup','touchend','click'])addEventListener(n,wake,true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(sil)sil.pause()}else if(ac)wake()});addEventListener('contextmenu',e=>e.preventDefault());
 pic.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();wake();force()}});
 new ResizeObserver(size).observe(sq);{const fo=new ResizeObserver(fit);fo.observe($('say'))}document.fonts&&document.fonts.ready.then(fit);addEventListener('resize',size);
 $('deco').insertAdjacentHTML('beforeend',[[5,5,.8],[94,6,1.05],[15,3,.45],[84,3,.4],[5,76,.7],[95,73,.85],[10,87,.45],[90,88,.5]].map(([x,y,z])=>`<svg x="${x}%" y="${y}%" overflow="visible"><use href="#st" transform="scale(${z}) rotate(${x*7})"/></svg>`).join(''));
